@@ -1,16 +1,16 @@
 # junruihuang.com
 
-Personal academic website of Jun Rui Huang, hosted on GitHub Pages at
-[junruihuang.com](https://junruihuang.com).
+Personal academic website of Jun Rui Huang, hosted on GitHub Pages at [junruihuang.com](https://junruihuang.com).
 
-A single-page Jekyll site; upstream licensing is covered by the LICENSE file.
+A single-page Jekyll site compatible with GitHub Pages; upstream licensing is covered by the `LICENSE` file.
 
 ## Editing
 
-- **Everything on the homepage** (about, news, publications, services, awards, misc):
-  `_pages/about.md`
-- **Sidebar** (name, photo, icon links): `author:` section of `_config.yml`;
-  the section menu lives in `_includes/author-profile.html`
+- **Homepage sections** (about, news, publications, awards, misc): `_pages/about.md`
+- **Author profile & links** (name, Chinese name, role, affiliation, avatar, social links): `author:` section of `_config.yml`
+- **Homepage layout & top navigation**: `_layouts/home.html`
+- **Stylesheet & monochrome theme tokens**: `assets/css/style.css`
+- **Interactive 3D Transformer, text streaming & lightbox**: `assets/js/site.js`
 - **Profile photo**: replace `images/profile.png`
 - **Paper thumbnails**: `images/papers/`
 

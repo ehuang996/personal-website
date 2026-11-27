@@ -10,10 +10,10 @@ locale                   : "en-US"
 title                    : "Jun Rui Huang's Homepage"
 title_separator          : "-"
 name                     : &name "Jun Rui Huang"
-description              : &description "Jun Rui Huang — undergraduate researcher at USC working on machine learning, NLP, and AI."
-url                      : https://ehuang996.github.io # the base hostname & protocol for your site
+description              : &description "Jun Rui Huang — undergraduate researcher at USC studying how AI systems behave when they interact with people and the world."
+url                      : https://junruihuang.com # the base hostname & protocol for your site
 baseurl                  : "" # the subpath of your site, e.g. "/blog"
-repository               : "ehuang996/ehuang996.github.io"
+repository               : "ehuang996/personal-website"
 teaser                   :  # filename of teaser fallback teaser image placed in /images/, .e.g. "500x300.png"
 breadcrumbs              : false # true, false (default)
 words_per_minute         : 160
@@ -81,6 +81,10 @@ analytics:
 # Site Author
 author:
   name             : "Jun Rui Huang"
+  name_cn          : "黄俊瑞"
+  name_pinyin      : "Huáng Jùn Ruì"
+  role             : "Undergraduate Researcher, Computer Engineering & Computer Science"
+  affiliation      : "University of Southern California"
   avatar           : "profile.png"
   location         : "Los Angeles"
   email            : "ehuang97@usc.edu"

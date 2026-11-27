@@ -1,0 +1,58 @@
+---
+layout: default
+---
+{% assign author = site.author %}
+
+<main class="page" aria-labelledby="page-title">
+  <h1 id="page-title" class="sr-only">{{ author.name }} — {{ author.role }}</h1>
+
+  <header class="location">
+    <div class="location-row">
+      <p>{{ author.location | default: "Los Angeles" }}</p>
+      <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle light and dark theme" title="Invert monochrome theme">
+        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1"/>
+          <path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor"/>
+        </svg>
+      </button>
+    </div>
+    <time id="la-time" aria-label="Current date and time in Los Angeles">
+      <span id="la-date">Los Angeles</span>
+      <span class="clock-time" id="la-clock">Pacific Time</span>
+    </time>
+    <div class="assemble-cue" id="assemble-cue" aria-live="polite">
+      <span class="assemble-label" id="assemble-label">Scroll to assemble model ↓</span>
+      <span class="assemble-track" aria-hidden="true"><span class="assemble-fill" id="assemble-fill"></span></span>
+    </div>
+  </header>
+
+  {{ content }}
+
+  <footer class="socials link-group" data-gen-block aria-label="Contact and social links">
+    {% if author.email %}
+    <a id="footer-email" class="text-link" href="mailto:{{ author.email }}" aria-keyshortcuts="/">Email<span aria-hidden="true">,</span></a>
+    {% endif %}
+    {% if author.googlescholar %}
+    <a class="text-link" href="{{ author.googlescholar }}" target="_blank" rel="noopener noreferrer">Google Scholar<span aria-hidden="true">,</span></a>
+    {% endif %}
+    {% if author.github %}
+    <a class="text-link" href="https://github.com/{{ author.github }}" target="_blank" rel="noopener noreferrer">GitHub<span aria-hidden="true">,</span></a>
+    {% endif %}
+    {% if author.twitter %}
+    <a class="text-link" href="https://x.com/{{ author.twitter }}" target="_blank" rel="noopener noreferrer">X<span aria-hidden="true">,</span></a>
+    {% endif %}
+    {% if author.linkedin %}
+    <a class="text-link" href="https://www.linkedin.com/in/{{ author.linkedin }}" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+    {% endif %}
+  </footer>
+</main>
+
+<aside class="transformer-stage" aria-label="Interactive 3D Transformer architecture">
+  <div class="transformer-frame">
+    <canvas
+      id="transformer-canvas"
+      aria-label="Exploded 3D model of a small decoder-only Transformer: token embeddings, two layers of causal attention and MLP connected by a residual stream, and a softmax output whose sampled token loops back to the input, with an orange signal flowing top to bottom"
+      role="img"
+    ></canvas>
+  </div>
+</aside>

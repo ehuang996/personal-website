@@ -1,0 +1,705 @@
+/* ==========================================================================
+   Jun Rui Huang — Personal Website
+   earvin.ca minimal single-column template (monochrome + thin fonts)
+   + Scroll-linked detailed B&W Transformer with flowing orange signals
+   + Compute-then-generate progressive text streaming on the left
+   ========================================================================== */
+
+:root {
+  color-scheme: light dark;
+
+  /* Monochrome Ink & Paper (Light) */
+  --bg: #ffffff;
+  --ink: #111111;
+  --heading-ink: #000000;
+  --ink-soft: #484848;
+  --link-muted: #8a8a8a;
+  --line: #e4e4e4;
+  --line-strong: #111111;
+  --focus-ring: #777777;
+
+  /* Orange signal strictly for Transformer compute flow & generation caret */
+  --signal: #ff5500;
+
+  /* Layout & Motion */
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --stage-width: clamp(360px, 44vw, 540px);
+  --stage-right: clamp(20px, 4.5vw, 72px);
+
+  /* Typography */
+  --sans: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  /* Matches Ollie Liu's site font stack for Chinese characters */
+  --cjk-ollie: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  font-family: var(--sans);
+  font-size: 15px;
+  font-weight: 300;
+  line-height: 1.64;
+  letter-spacing: 0.008em;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0c0c0c;
+    --ink: #efefef;
+    --heading-ink: #ffffff;
+    --ink-soft: #b2b2b2;
+    --link-muted: #7c7c7c;
+    --line: #232323;
+    --line-strong: #efefef;
+    --focus-ring: #a8a8a8;
+    --signal: #ff641a;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0c0c0c;
+  --ink: #efefef;
+  --heading-ink: #ffffff;
+  --ink-soft: #b2b2b2;
+  --link-muted: #7c7c7c;
+  --line: #232323;
+  --line-strong: #efefef;
+  --focus-ring: #a8a8a8;
+  --signal: #ff641a;
+  color-scheme: dark;
+}
+
+/* ---------- Base ---------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  min-height: 100svh;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  margin: 0;
+  padding: clamp(72px, 11vh, 128px) 28px 72px;
+  padding-right: calc(var(--stage-width) + var(--stage-right) + 32px);
+  background: var(--bg);
+  color: var(--ink);
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+p,
+h1,
+h2,
+ul {
+  margin: 0;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+button {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+strong,
+b {
+  font-weight: 400;
+  color: var(--heading-ink);
+}
+
+h2 {
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: 400;
+  color: var(--heading-ink);
+  letter-spacing: 0.02em;
+}
+
+::selection {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+:is(a, button):focus-visible {
+  outline: 1.5px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- Earvin-style Minimal Left Column ---------- */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 27.5rem;
+  max-width: 100%;
+  margin-left: max(0px, calc(50% - 250px));
+}
+
+.location,
+.about,
+.block,
+.contact,
+.socials {
+  width: 100%;
+}
+
+.page > :is(.about, .block, .contact) {
+  margin-block-start: 3rem;
+}
+
+.page > .socials {
+  margin-block-start: 1.75rem;
+}
+
+/* Header: Location + Live Clock + Subtle Theme Switch */
+.location-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.location p {
+  font-weight: 400;
+  color: var(--heading-ink);
+}
+
+.location time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.7em;
+  color: var(--ink-soft);
+  font-weight: 300;
+}
+
+.clock-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.theme-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--link-muted);
+  transition: color 220ms var(--motion-ease), transform 420ms var(--motion-ease);
+}
+
+.theme-toggle:hover {
+  color: var(--ink);
+  transform: rotate(180deg);
+}
+
+/* Minimal Scroll-to-Assemble Cue (vanishes & collapses once Transformer finishes) */
+.assemble-cue {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-width: 196px;
+  max-height: 44px;
+  overflow: hidden;
+  transition: opacity 320ms var(--motion-ease), max-height 380ms var(--motion-ease), margin-top 380ms var(--motion-ease);
+}
+
+.assemble-cue.is-hidden {
+  opacity: 0;
+  max-height: 0;
+  margin-top: 0;
+  pointer-events: none;
+}
+
+.assemble-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 300;
+  letter-spacing: 0.06em;
+  color: var(--link-muted);
+}
+
+.assemble-track {
+  display: block;
+  width: 100%;
+  height: 1px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.assemble-fill {
+  display: block;
+  width: 16%;
+  height: 100%;
+  background: var(--signal);
+  transition: width 120ms linear;
+}
+
+/* About Prose */
+.intro-name {
+  font-weight: 400;
+  color: var(--heading-ink);
+}
+
+.intro-cn {
+  font-family: var(--cjk-ollie);
+  font-weight: 400;
+  color: var(--link-muted);
+  font-size: 0.93em;
+  letter-spacing: 0.01em;
+}
+
+.about p + p {
+  margin-block-start: 1.45em;
+}
+
+.about > p,
+.contact > p {
+  text-wrap: balance;
+}
+
+.inline-link {
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.5px;
+  transition: border-color 220ms var(--motion-ease), color 220ms var(--motion-ease);
+}
+
+.inline-link:hover {
+  border-bottom-color: var(--ink);
+}
+
+/* Blocks (News, Publications, Awards) */
+.block > h2 {
+  margin-block-end: 0.55rem;
+}
+
+/* Chinese counterpart after each section heading ("News \ 动态") */
+.h2-zh {
+  font-family: var(--cjk-ollie);
+  font-weight: 400;
+  font-size: 0.93em;
+  letter-spacing: 0.04em;
+  color: var(--link-muted);
+}
+
+.h2-sep {
+  margin: 0 0.5em 0 0.55em;
+  font-family: var(--sans);
+  font-weight: 300;
+  color: var(--link-muted);
+  opacity: 0.6;
+}
+
+.item-list li + li,
+.plain-list li + li {
+  margin-block-start: 0.5rem;
+}
+
+.item-meta {
+  display: inline-block;
+  margin-right: 0.55em;
+  font-family: var(--mono);
+  font-size: 0.8em;
+  font-weight: 300;
+  color: var(--link-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.plain-list li {
+  color: var(--link-muted);
+  font-weight: 300;
+  transition: color 260ms var(--motion-ease);
+}
+
+.plain-list li:hover {
+  color: var(--ink);
+}
+
+.muted {
+  font-family: var(--mono);
+  font-size: 0.8em;
+  margin-left: 0.35em;
+  opacity: 0.85;
+}
+
+/* Publications */
+.pub-entry + .pub-entry {
+  margin-block-start: 1.25rem;
+}
+
+.pub-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.45rem 0.65rem;
+}
+
+.pub-title-link {
+  color: var(--ink);
+  font-weight: 400;
+  transition: opacity 220ms var(--motion-ease);
+}
+
+.pub-title-link:hover {
+  opacity: 0.65;
+}
+
+.pub-tag {
+  font-family: var(--mono);
+  font-size: 0.72em;
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--link-muted);
+  border: 1px solid var(--line);
+  padding: 0 5px;
+  line-height: 1.55;
+  transition: opacity 180ms ease;
+}
+
+.pub-authors {
+  margin-block-start: 0.2rem;
+  font-size: 0.92em;
+  color: var(--link-muted);
+}
+
+.pub-note {
+  margin-block-start: 1rem;
+  font-family: var(--mono);
+  font-size: 0.75em;
+  font-weight: 300;
+  color: var(--link-muted);
+}
+
+.item-list .news-text {
+  display: inline-block; /* wraps like the linked items */
+  color: var(--link-muted);
+}
+
+.pub-links {
+  margin-block-start: 0.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.4em;
+  font-size: 0.92em;
+}
+
+/* Earvin-style Link Group Hover Fade */
+.text-link {
+  display: inline-block;
+}
+
+.socials {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.4em;
+  color: var(--link-muted);
+}
+
+.link-group .text-link {
+  --link-fade-duration: 280ms;
+  --link-fade-ease: cubic-bezier(0.333333, 1, 0.666667, 1);
+  --link-fade-delay: 180ms;
+  color: var(--link-muted);
+  transition: color var(--link-fade-duration) var(--link-fade-ease) var(--link-fade-delay);
+}
+
+.link-group .text-link:hover,
+.link-group .text-link:focus-visible {
+  color: var(--ink);
+  --link-fade-ease: cubic-bezier(0.333333, 0, 0.666667, 0);
+  --link-fade-delay: 0ms;
+}
+
+.single-heading {
+  font-size: 1.2rem;
+  font-weight: 400;
+  margin-bottom: 1rem;
+}
+
+/* ---------- Progressive Token Generation States ---------- */
+
+[data-gen-block] {
+  position: relative;
+}
+
+/* Collapse ungenerated blocks & sub-elements so page height matches generated text */
+.gen-collapsed {
+  display: none !important;
+}
+
+.gen-tok {
+  display: none;
+}
+
+.gen-tok.is-shown {
+  display: inline;
+}
+
+/* Subtle blinking orange caret shown while streaming */
+.gen-caret {
+  display: inline-block;
+  width: 1.5px;
+  height: 0.95em;
+  margin-left: 2px;
+  vertical-align: -0.14em;
+  background: var(--signal);
+  animation: gen-blink 720ms steps(2, start) infinite;
+}
+
+@keyframes gen-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0.15; }
+}
+
+/* ==========================================================================
+   Right-Side Floating Detailed Transformer Stage (No Divider, No Meta Chrome)
+   ========================================================================== */
+
+.transformer-stage {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  right: var(--stage-right);
+  width: var(--stage-width);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 0;
+  z-index: 10;
+}
+
+.transformer-frame {
+  position: relative;
+  width: 100%;
+  height: min(820px, calc(100svh - 32px));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#transformer-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+/* Layer labels projected from the 3D model (positioned by site.js) */
+.tf-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.tf-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding-right: 4px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 300;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  color: var(--link-muted);
+  white-space: nowrap;
+  opacity: 0;
+  will-change: transform, opacity;
+  transition: color 220ms var(--motion-ease);
+}
+
+.tf-label-tag {
+  margin-left: 0.6em;
+  color: var(--ink-soft);
+}
+
+/* Leader line from the callout to the part it names */
+.tf-label::after {
+  content: "";
+  display: inline-block;
+  width: 22px;
+  height: 1px;
+  margin-left: 8px;
+  vertical-align: middle;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.tf-label.is-active,
+.tf-label.is-active .tf-label-tag {
+  color: var(--signal);
+}
+
+/* ---------- Lightbox ---------- */
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  background: rgba(10, 10, 10, 0.88);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 240ms ease, visibility 240ms ease;
+}
+
+.lightbox.is-open {
+  opacity: 1;
+  visibility: visible;
+}
+
+.lightbox-close {
+  position: fixed;
+  top: 22px;
+  right: 26px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #f2f2f2;
+  font-size: 20px;
+  font-weight: 200;
+  line-height: 1;
+  transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
+}
+
+.lightbox-close:hover {
+  background: #f2f2f2;
+  border-color: #f2f2f2;
+  color: #0c0c0c;
+}
+
+.lightbox-frame {
+  margin: 0;
+  max-width: min(960px, 92vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.lightbox-img {
+  max-width: 100%;
+  max-height: 78vh;
+  object-fit: contain;
+  background: #ffffff;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.lightbox-caption {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  color: rgba(242, 242, 242, 0.8);
+  text-align: center;
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 1120px) {
+  :root {
+    --stage-width: clamp(310px, 40vw, 420px);
+    --stage-right: 16px;
+  }
+
+  .page {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 880px) {
+  body {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 44px 22px 48px;
+  }
+
+  .page {
+    width: 100%;
+    max-width: 30rem;
+    margin-left: 0;
+    margin-bottom: 36px;
+  }
+
+  .transformer-stage {
+    position: relative;
+    top: auto;
+    bottom: auto;
+    right: auto;
+    width: 100%;
+    max-width: 30rem;
+    padding: 0;
+  }
+
+  .transformer-frame {
+    height: 620px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gen-collapsed {
+    display: revert !important;
+  }
+
+  .gen-tok {
+    display: inline !important;
+  }
+
+  .gen-caret,
+  .assemble-cue {
+    display: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
