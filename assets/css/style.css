@@ -564,9 +564,457 @@ h2 {
   opacity: 0.6;
 }
 
+/* Labels are buttons that open the inspector once the model has assembled */
+.tf-label {
+  pointer-events: none;
+}
+
+.tf-label.is-live {
+  pointer-events: auto;
+}
+
+.tf-label::after {
+  transition: width 280ms var(--motion-ease), opacity 280ms var(--motion-ease);
+}
+
+.tf-label.is-hover,
+.tf-label.is-hover .tf-label-tag {
+  color: var(--heading-ink);
+}
+
+.tf-label.is-hover::after {
+  width: 34px;
+  opacity: 1;
+}
+
+.tf-label:focus-visible {
+  outline-offset: 3px;
+}
+
 .tf-label.is-active,
 .tf-label.is-active .tf-label-tag {
   color: var(--signal);
+}
+
+/* "click a part to inspect" — appears once after the first forward pass */
+.tf-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  color: var(--link-muted);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 6px);
+  transition: opacity 700ms var(--motion-ease), transform 700ms var(--motion-ease);
+}
+
+.tf-hint::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 9px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: var(--signal);
+  animation: gen-blink 1.6s steps(2, start) infinite;
+}
+
+.tf-hint.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ==========================================================================
+   Inspector — click a part of the model to study it up close
+   (site.js moves the camera; this styles the page fade and the side panel)
+   ========================================================================== */
+
+/* The canvas covers the viewport while inspecting; site.js keeps the model
+   framed where it was and then glides it into the left-hand area */
+html.tf-full #transformer-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* Faded-out labels can project far off-screen while zoomed; on phones the
+   stage is in the page flow, so clip them rather than widen the page */
+html.tf-full .tf-labels {
+  overflow: hidden;
+}
+
+.page {
+  transition:
+    opacity 560ms var(--motion-ease) 640ms,
+    transform 760ms var(--motion-ease) 640ms,
+    visibility 0s linear 0s;
+}
+
+html.tf-inspecting .page {
+  opacity: 0;
+  transform: translateX(-36px);
+  visibility: hidden;
+  transition:
+    opacity 320ms var(--motion-ease),
+    transform 560ms var(--motion-ease),
+    visibility 0s linear 560ms;
+}
+
+.inspector {
+  --fx: 0px;
+  --fy: 0px;
+  --fw: 60vw;
+  --fh: 100vh;
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  visibility: hidden;
+  transition: visibility 0s linear 480ms;
+}
+
+html.tf-inspecting .inspector {
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.insp-panel {
+  position: absolute;
+  top: 50%;
+  right: var(--stage-right);
+  width: clamp(300px, 30vw, 400px);
+  max-height: calc(100svh - 128px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  transform: translateY(-50%);
+  pointer-events: auto;
+  outline: none;
+}
+
+.insp-panel > * {
+  opacity: 0;
+  transform: translateX(18px);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.insp-panel.is-in > * {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 560ms var(--motion-ease) calc(var(--i, 0) * 60ms),
+    transform 760ms var(--motion-ease) calc(var(--i, 0) * 60ms);
+}
+
+.insp-index {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 300;
+  letter-spacing: 0.14em;
+  color: var(--link-muted);
+}
+
+.insp-index::after {
+  content: "";
+  flex: 0 0 40px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.insp-num {
+  color: var(--signal);
+}
+
+.insp-title {
+  margin-top: 18px;
+  font-size: 32px;
+  line-height: 1.1;
+  font-weight: 300;
+  letter-spacing: -0.015em;
+  color: var(--heading-ink);
+}
+
+.insp-tag {
+  margin-left: 0.5em;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  vertical-align: 0.9em;
+  color: var(--link-muted);
+}
+
+.insp-zh {
+  margin-top: 8px;
+  font-family: var(--cjk-ollie);
+  font-size: 14px;
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  color: var(--link-muted);
+}
+
+.insp-lead {
+  margin-top: 26px;
+  color: var(--ink);
+}
+
+/* Lead text "generates" word by word without reflowing */
+.insp-w {
+  position: relative;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.insp-w.on {
+  opacity: 1;
+}
+
+.insp-w.is-head::after {
+  content: "";
+  position: absolute;
+  left: calc(100% + 2px);
+  top: 0.2em;
+  width: 1.5px;
+  height: 0.95em;
+  background: var(--signal);
+  animation: gen-blink 720ms steps(2, start) infinite;
+}
+
+.insp-block {
+  margin-top: 26px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.insp-kicker {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 300;
+  line-height: 1.4;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--link-muted);
+}
+
+.insp-machine {
+  margin-top: 8px;
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: var(--ink-soft);
+}
+
+.insp-live {
+  margin-top: 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 300;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+}
+
+.insp-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--link-muted);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.insp-dot.is-on {
+  background: var(--signal);
+  border-color: var(--signal);
+}
+
+.insp-readout {
+  min-width: 0;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+
+.insp-nav {
+  margin-top: 30px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 14px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 300;
+  letter-spacing: 0.05em;
+}
+
+.insp-step {
+  justify-self: start;
+  color: var(--link-muted);
+  white-space: nowrap;
+  transition: color 200ms ease;
+}
+
+.insp-next {
+  justify-self: end;
+}
+
+.insp-step:hover {
+  color: var(--heading-ink);
+}
+
+.insp-ticks {
+  display: flex;
+  gap: 3px;
+}
+
+/* One tick per part: current in ink, lit orange while the signal passes it */
+.insp-tick {
+  width: 12px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+}
+
+.insp-tick::before {
+  content: "";
+  width: 100%;
+  height: 1.5px;
+  background: var(--line-strong);
+  opacity: 0.2;
+  transition: opacity 200ms ease, background-color 120ms ease, height 200ms ease;
+}
+
+.insp-tick:hover::before {
+  opacity: 0.55;
+}
+
+.insp-tick.is-current::before {
+  height: 3px;
+  opacity: 1;
+}
+
+.insp-tick.is-active::before {
+  background: var(--signal);
+  opacity: 1;
+}
+
+.insp-keys {
+  margin-top: 18px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 300;
+  letter-spacing: 0.06em;
+  color: var(--link-muted);
+}
+
+.insp-close {
+  position: absolute;
+  top: 22px;
+  right: 26px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  color: var(--heading-ink);
+  pointer-events: auto;
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.8);
+  transition:
+    opacity 200ms ease,
+    transform 400ms var(--motion-ease),
+    background-color 200ms ease,
+    color 200ms ease,
+    border-color 200ms ease;
+}
+
+html.tf-inspecting .insp-close {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 400ms var(--motion-ease) 320ms,
+    transform 700ms var(--motion-ease) 320ms,
+    background-color 200ms ease,
+    color 200ms ease,
+    border-color 200ms ease;
+}
+
+.insp-close:hover {
+  background: var(--heading-ink);
+  border-color: var(--heading-ink);
+  color: var(--bg);
+}
+
+/* Drafting marks around the detail view */
+.insp-marks {
+  position: absolute;
+  left: calc(var(--fx) + 28px);
+  top: calc(var(--fy) + 28px);
+  width: calc(var(--fw) - 56px);
+  height: calc(var(--fh) - 56px);
+  opacity: 0;
+  transform: scale(1.03);
+  transition: opacity 240ms ease, transform 240ms ease;
+}
+
+html.tf-inspecting .insp-marks {
+  opacity: 1;
+  transform: none;
+  transition: opacity 800ms var(--motion-ease) 700ms, transform 1000ms var(--motion-ease) 700ms;
+}
+
+.insp-marks i {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 0 solid var(--line-strong);
+  opacity: 0.3;
+}
+
+.insp-marks i:nth-child(1) { left: 0; top: 0; border-left-width: 1px; border-top-width: 1px; }
+.insp-marks i:nth-child(2) { right: 0; top: 0; border-right-width: 1px; border-top-width: 1px; }
+.insp-marks i:nth-child(3) { left: 0; bottom: 0; border-left-width: 1px; border-bottom-width: 1px; }
+.insp-marks i:nth-child(4) { right: 0; bottom: 0; border-right-width: 1px; border-bottom-width: 1px; }
+
+.insp-caption {
+  position: absolute;
+  left: calc(var(--fx) + 48px);
+  top: calc(var(--fy) + 46px); /* the shaft always exits bottom-left */
+  display: flex;
+  gap: 18px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--link-muted);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+
+html.tf-inspecting .insp-caption {
+  opacity: 1;
+  transition: opacity 800ms var(--motion-ease) 850ms;
+}
+
+.insp-scale {
+  color: var(--ink-soft);
 }
 
 /* ---------- Lightbox ---------- */
@@ -679,6 +1127,53 @@ h2 {
 
   .transformer-frame {
     height: 620px;
+  }
+
+  /* Inspector becomes a bottom sheet; the model takes the top half */
+  .insp-panel {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    height: 50svh;
+    max-height: none;
+    padding: 22px 22px 30px;
+    background: var(--bg);
+    border-top: 1px solid var(--line);
+    transform: translateY(100%);
+    transition: transform 560ms var(--motion-ease);
+  }
+
+  html.tf-inspecting .insp-panel {
+    transform: none;
+    transition: transform 760ms var(--motion-ease) 180ms;
+  }
+
+  .insp-title {
+    margin-top: 12px;
+    font-size: 26px;
+  }
+
+  .insp-lead {
+    margin-top: 18px;
+  }
+
+  .insp-close {
+    top: 14px;
+    right: 14px;
+    background: var(--bg);
+  }
+
+  .insp-marks {
+    left: calc(var(--fx) + 14px);
+    top: calc(var(--fy) + 14px);
+    width: calc(var(--fw) - 28px);
+    height: calc(var(--fh) - 28px);
+  }
+
+  .insp-caption {
+    display: none; /* no room beside the shaft and the close button */
   }
 }
 

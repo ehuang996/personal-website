@@ -9,6 +9,8 @@
       - Scroll assembles the machine top-to-bottom
       - One orange compute pass runs through it, then the text on the left
         starts generating; afterwards it keeps sampling tokens autoregressively
+      - Click any part (or its label) to inspect it: the model glides left and
+        zooms in, a panel explains the part, Esc / ✕ returns to the profile
    ========================================================================== */
 
 import * as THREE from "three";
@@ -84,6 +86,7 @@ const emailLink = document.getElementById("footer-email");
 if (emailLink) {
   document.addEventListener("keydown", (e) => {
     if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (root.classList.contains("tf-inspecting")) return;
     const tag = (e.target && e.target.tagName) || "";
     if (tag === "INPUT" || tag === "TEXTAREA" || (e.target && e.target.isContentEditable)) return;
     e.preventDefault();
@@ -710,11 +713,13 @@ function initTransformer3D(canvasEl) {
   const frameEl = canvasEl.parentElement;
   const labelLayer = document.createElement("div");
   labelLayer.className = "tf-labels";
-  labelLayer.setAttribute("aria-hidden", "true");
+  labelLayer.setAttribute("aria-hidden", "true"); // until the model has assembled
   frameEl.appendChild(labelLayer);
   function makeLabel(text, tag) {
-    const el = document.createElement("span");
+    const el = document.createElement("button"); // opens the inspector
+    el.type = "button";
     el.className = "tf-label";
+    el.tabIndex = -1;
     el.textContent = text;
     if (tag) {
       const t = document.createElement("span");
@@ -757,6 +762,12 @@ function initTransformer3D(canvasEl) {
       panels: [],
       label: opts.label ? makeLabel(opts.label, opts.tag) : null,
       labelOn: false,
+      labelLive: false,
+      labelHov: false,
+      spreadCur: 0, // inspector: neighbours make room along the shaft
+      hoverCur: 0, // hover: the part eases out of the stack a touch
+      yaw: 0, // inspector: drag to turn the part on its axis
+      yawVel: 0,
       tick: null,
       onActivate: null,
     };
@@ -1234,9 +1245,11 @@ function initTransformer3D(canvasEl) {
   let winnerLit = false;
   let needleAngle = 0;
   let needleTarget = 0;
+  let probs = new Array(VOCAB).fill(1 / VOCAB);
   function sampleOutput(win) {
     winner = win;
     const p = softmax(range(VOCAB).map((k) => randn() * 0.8 + (k === win ? 3.4 : 0)));
+    probs = p;
     for (let k = 0; k < VOCAB; k++) barTarget[k] = 0.015 + Math.pow(p[k], 0.65) * 0.36;
     needleTarget = barAngle(win);
   }
@@ -1376,6 +1389,7 @@ function initTransformer3D(canvasEl) {
       done = true;
       if (assembleCue) assembleCue.classList.add("is-hidden");
       streamAllBlocksSequentially();
+      window.setTimeout(showHint, 3200);
     };
     startPulse();
     // Safety net if frames stall (e.g. background tab)
@@ -1427,9 +1441,21 @@ function initTransformer3D(canvasEl) {
     pointerY = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
   });
 
-  canvasEl.addEventListener("click", () => {
-    if (!assemblyLocked) setAssembleProgress(1.0);
-    else if (phase === "rest") startPulse();
+  // Click: skip the assembly; afterwards a part opens the inspector, empty
+  // space fires another forward pass.
+  canvasEl.addEventListener("click", (e) => {
+    if (suppressClick) {
+      suppressClick = false;
+      return;
+    }
+    if (!assemblyLocked) {
+      setAssembleProgress(1.0);
+      return;
+    }
+    const hit = canPick() ? pickAt(e.clientX, e.clientY) : -1;
+    if (hit >= 0) {
+      if (!insp.open || hit !== insp.idx) openInspector(hit, null);
+    } else if (!insp.open && phase === "rest") startPulse();
   });
 
   if (assembleCue) {
@@ -1440,30 +1466,695 @@ function initTransformer3D(canvasEl) {
   }
 
   /* ---------- Camera fit ---------- */
+  // At rest the canvas fills the stage on the right. While inspecting it
+  // covers the viewport and a view offset keeps the "stage" framing wherever
+  // the inspector wants it (see the inspector below).
+  const TAN = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const FULL_PIXELS = 6.0e6; // drawing-buffer budget while the canvas is full screen
   let viewW = 1;
   let viewH = 1;
-  function handleResize() {
-    const rect = canvasEl.getBoundingClientRect();
-    viewW = Math.max(260, rect.width);
-    viewH = Math.max(320, rect.height);
-    const aspect = viewW / viewH;
-    camera.aspect = aspect;
-    const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const phone = viewW < 420;
+  let fullMode = false;
+  const _size = new THREE.Vector2();
+  function restCam(w, h) {
+    const phone = w < 420;
     const halfW = phone ? 3.8 : 3.3; // phones need extra room for the label column
     const shiftX = phone ? 0.45 : 0; // ...and the machine nudged right
-    const dist = Math.max(4.9 / t, halfW / (t * aspect));
-    camera.position.set(-shiftX, 0, dist);
-    camera.lookAt(-shiftX, 0, 0);
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld(); // labels project before the first render
-    U.depthBase.value = dist;
-    renderer.setSize(viewW, viewH, false);
-    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    return { shiftX, dist: Math.max(4.9 / TAN, halfW / (TAN * (w / h))) };
+  }
+  function sizeTargets() {
+    const size = renderer.getDrawingBufferSize(_size);
     colorRT.setSize(size.x, size.y);
     if (normalRT) normalRT.setSize(size.x, size.y);
     postMat.uniforms.uTexel.value.set(1 / size.x, 1 / size.y);
+  }
+  function handleResize() {
+    if (fullMode) {
+      sizeFull();
+      requestStaticRender();
+      return;
+    }
+    const rect = canvasEl.getBoundingClientRect();
+    viewW = Math.max(260, rect.width);
+    viewH = Math.max(320, rect.height);
+    const rc = restCam(viewW, viewH);
+    camera.clearViewOffset();
+    camera.aspect = viewW / viewH;
+    camera.position.set(-rc.shiftX, 0, rc.dist);
+    camera.lookAt(-rc.shiftX, 0, 0);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(); // labels project before the first render
+    U.depthBase.value = rc.dist;
+    renderer.setPixelRatio(PR);
+    renderer.setSize(viewW, viewH, false);
+    sizeTargets();
     requestStaticRender();
+  }
+
+  /* ==========================================================================
+     Inspector — click a part to study it up close
+     The canvas goes full screen with the model framed exactly where it was,
+     then glides into the left-hand area while the camera closes in on the
+     part. Its neighbours slide apart along the shaft to give it room, and a
+     panel on the right explains it, with a live readout from the running
+     forward pass. Drag turns the part, ↑/↓ or the wheel move along the
+     shaft, Esc / ✕ / Back return to the profile.
+     ========================================================================== */
+  // lead: what the stage does · machine: how this drawing shows it.
+  // cy/fit frame the camera (part-local centre height, half-extent to fit);
+  // pick = [radius, yMin, yMax] of the invisible cylinder used for clicks.
+  const INFO = [
+    {
+      key: "tokens",
+      name: "Tokens",
+      zh: "词元",
+      lead: "Text enters the model as a sequence of tokens. This small model reads one character at a time, so each keycap holds a single letter.",
+      machine:
+        "The eight keycaps are the context window, and the lit key is the newest token. Each time the model writes a character, the carousel turns one step and the oldest key is overwritten.",
+      cy: 0.04,
+      fit: 1.12,
+      pick: [1.02, -0.18, 0.27],
+    },
+    {
+      key: "embed",
+      name: "Embedding",
+      zh: "嵌入",
+      lead: "Each token is swapped for a learned vector, a list of numbers that places it in a space where related tokens sit close together. A position signal is added so word order isn't lost.",
+      machine:
+        "Each of the 48 teeth on the flange is one dimension of that vector; real models use thousands. The teeth that light up are the features the current token switches on.",
+      cy: 0.14,
+      fit: 1.3,
+      pick: [1.22, -0.08, 0.52],
+    },
+    {
+      key: "attn1",
+      name: "Attention",
+      tag: "L1",
+      zh: "注意力",
+      lead: "Attention lets each token look back over the tokens before it and pull in what it needs. It scores every earlier position, turns the scores into weights, and takes a weighted mix of what they carry.",
+      machine:
+        "The grid of tiles around the drum is the attention pattern, and lit tiles are strong links between positions. The mask is causal, so a token can look back but never ahead.",
+      cy: 0.12,
+      fit: 1.5,
+      pick: [1.12, -0.47, 0.76],
+    },
+    {
+      key: "mlp1",
+      name: "MLP",
+      tag: "L1",
+      zh: "前馈网络",
+      lead: "Attention moves information between tokens; the MLP then works on each token by itself. It widens the vector to four times its size, applies a nonlinearity, and projects it back down.",
+      machine:
+        "The wide fins are that 4× hidden layer, and the lit fins are neurons firing for this token. Blocks like this hold most of a Transformer's parameters.",
+      cy: 0,
+      fit: 1.25,
+      pick: [1.06, -0.57, 0.57],
+    },
+    {
+      key: "attn2",
+      name: "Attention",
+      tag: "L2",
+      zh: "多头注意力",
+      lead: "Attention runs as several heads in parallel, each free to learn a different relationship. One might track the previous letter, another the start of the current word.",
+      machine:
+        "This layer is drawn with its eight heads as blocks around the hub. Heads with something to add light up and push outward, and their outputs are merged back into one vector.",
+      cy: 0,
+      fit: 1.12,
+      pick: [1.0, -0.38, 0.36],
+    },
+    {
+      key: "mlp2",
+      name: "MLP",
+      tag: "L2",
+      zh: "前馈网络",
+      lead: "A second feed-forward block refines each token once more, building on everything the earlier layers have written into it.",
+      machine:
+        "The sixteen swept vanes are its hidden units, and every pass of the signal kicks the impeller into a spin. Features this deep tend to be more abstract.",
+      cy: 0,
+      fit: 1.45,
+      pick: [1.1, -0.51, 0.48],
+    },
+    {
+      key: "softmax",
+      name: "Softmax",
+      zh: "输出层",
+      lead: "The final vector is scored against every token in the vocabulary, and softmax turns those scores into probabilities that add up to one.",
+      machine:
+        "The 27 bars around the dial are the vocabulary, a–z plus space, and each bar's height is that character's probability. The needle marks the sampled character, which is fed back in as the next input.",
+      cy: 0.12,
+      fit: 1.35,
+      pick: [1.26, -0.27, 0.66],
+    },
+    {
+      key: "shaft",
+      name: "Residual stream",
+      zh: "残差流",
+      lead: "The shaft every stage is threaded on. Each attention and MLP block reads from the stream and adds its result back instead of replacing it, so information can flow straight from input to output.",
+      machine:
+        "The orange band running down the shaft is one forward pass. When it reaches the dial a character is sampled, the keycaps turn, and the next pass begins. Repeating that loop is how the model writes.",
+      cy: 0.2,
+      fit: 5.3,
+      fill: 0.98,
+      el: 0,
+      pick: [0.12, SHAFT_BOT, SHAFT_TOP],
+    },
+  ];
+  const partByKey = Object.fromEntries(parts.map((p) => [p.key, p]));
+  const fullName = (info) => (info.tag ? `${info.name} ${info.tag}` : info.name);
+
+  const glyphVis = (ch) => (ch === " " ? "␣" : ch);
+  const countOn = (arr) => arr.reduce((a, b) => a + b, 0);
+  const LIVE = {
+    tokens: () =>
+      `context  ${range(KEYS)
+        .map((j) => glyphVis(PHRASE[(phrasePos - KEYS + j) % PHRASE.length]))
+        .join("")}`,
+    embed: () => `${countOn(teethOn)} / ${TEETH} dimensions lit`,
+    attn1: () => `${countOn(tileOn)} / ${ROWS * COLS} links lit`,
+    mlp1: () => `${countOn(finOn)} / ${FINS} fins lit`,
+    attn2: () => {
+      const on = range(HEADS).filter((i) => headOn[i]);
+      return on.length ? `heads ${on.map((i) => i + 1).join(" · ")} firing` : "heads idle";
+    },
+    mlp2: () => `${countOn(vaneOn)} / ${VANES} vanes lit`,
+    softmax: () =>
+      range(VOCAB)
+        .sort((a, b) => probs[b] - probs[a])
+        .slice(0, 3)
+        .map((k) => `${glyphVis(GLYPHS[k])} ${Math.round(probs[k] * 100)}%`)
+        .join("   "),
+    shaft: () =>
+      `pass ${tokenCount}  ·  last token ${glyphVis(PHRASE[(phrasePos - 1) % PHRASE.length])}`,
+  };
+  const isActive = (info) => (info.key === "shaft" ? phase === "pulse" : partByKey[info.key].glow > 0.5);
+
+  /* ----- Picking: invisible cylinders on layer 1 (never rendered) ----- */
+  const raycaster = new THREE.Raycaster();
+  raycaster.layers.set(1);
+  const proxies = [];
+  {
+    const proxyMat = new THREE.MeshBasicMaterial();
+    INFO.forEach((info, i) => {
+      const [r, y0, y1] = info.pick;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, y1 - y0, 24).translate(0, (y0 + y1) / 2, 0), proxyMat);
+      m.layers.set(1);
+      m.userData.inspect = i;
+      partByKey[info.key].anchor.add(m);
+      proxies.push(m);
+    });
+  }
+  const _ndc = new THREE.Vector2();
+  const canPick = () => assemblyLocked && reveal >= 1;
+  function pickAt(cx, cy) {
+    const r = canvasEl.getBoundingClientRect();
+    if (!r.width || !r.height) return -1;
+    _ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+    raycaster.setFromCamera(_ndc, camera);
+    const hits = raycaster.intersectObjects(proxies, false);
+    return hits.length ? hits[0].object.userData.inspect : -1;
+  }
+
+  /* ----- Panel DOM ----- */
+  const pageEl = document.querySelector("main.page");
+  const narrow = window.matchMedia("(max-width: 880px)");
+  const coarse = window.matchMedia("(hover: none)").matches;
+  const inspEl = document.createElement("div");
+  inspEl.className = "inspector";
+  inspEl.innerHTML = `
+    <div class="insp-marks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <p class="insp-caption" aria-hidden="true"><span class="insp-detail"></span><span class="insp-scale"></span></p>
+    <button class="insp-close" type="button" aria-label="Back to profile" title="Back to profile (Esc)">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>
+    </button>
+    <section class="insp-panel" role="dialog" aria-modal="true" aria-labelledby="insp-title" aria-describedby="insp-desc" tabindex="-1">
+      <p class="insp-index"><span class="insp-num"></span><span class="insp-of"></span></p>
+      <h2 class="insp-title" id="insp-title"><span class="insp-name"></span><span class="insp-tag"></span></h2>
+      <p class="insp-zh" lang="zh-Hans"></p>
+      <p class="insp-lead" aria-hidden="true"></p>
+      <p class="sr-only" id="insp-desc"></p>
+      <div class="insp-block">
+        <h3 class="insp-kicker">In this machine</h3>
+        <p class="insp-machine"></p>
+      </div>
+      <p class="insp-live"><span class="insp-dot" aria-hidden="true"></span><span class="insp-kicker">Live</span><span class="insp-readout"></span></p>
+      <nav class="insp-nav" aria-label="Parts of the model">
+        <button class="insp-step insp-prev" type="button"></button>
+        <span class="insp-ticks"></span>
+        <button class="insp-step insp-next" type="button"></button>
+      </nav>
+      <p class="insp-keys" aria-hidden="true">${coarse ? "drag to turn" : "drag to turn &nbsp;·&nbsp; ↑ ↓ to move &nbsp;·&nbsp; esc to close"}</p>
+    </section>`;
+  document.body.appendChild(inspEl);
+  const $ = (sel) => inspEl.querySelector(sel);
+  const panelEl = $(".insp-panel");
+  const closeBtn = $(".insp-close");
+  const numEl = $(".insp-num");
+  const ofEl = $(".insp-of");
+  const nameEl = $(".insp-name");
+  const tagEl = $(".insp-tag");
+  const zhEl = $(".insp-zh");
+  const leadEl = $(".insp-lead");
+  const descEl = $("#insp-desc");
+  const machineEl = $(".insp-machine");
+  const dotEl = $(".insp-dot");
+  const readoutEl = $(".insp-readout");
+  const prevBtn = $(".insp-prev");
+  const nextBtn = $(".insp-next");
+  const detailEl = $(".insp-detail");
+  const scaleEl = $(".insp-scale");
+  Array.from(panelEl.children).forEach((c, i) => c.style.setProperty("--i", i));
+  const ticks = INFO.map((info, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "insp-tick";
+    b.setAttribute("aria-label", `${String(i + 1).padStart(2, "0")} ${fullName(info)}`);
+    b.addEventListener("click", () => openInspector(i, null));
+    $(".insp-ticks").appendChild(b);
+    return b;
+  });
+
+  const hintEl = document.createElement("span");
+  hintEl.className = "tf-hint";
+  hintEl.setAttribute("aria-hidden", "true");
+  hintEl.textContent = coarse ? "tap a part to inspect" : "click a part to inspect";
+  frameEl.appendChild(hintEl);
+  let hintDone = false;
+  const showHint = () => !hintDone && hintEl.classList.add("is-on");
+
+  /* ----- State ----- */
+  const SPREAD = 4.6; // neighbours fan out along the shaft, leaving the part alone in frame
+  const insp = { open: false, idx: -1, goal: "rest", t: 1, dur: 1, userEl: 0, az: 0, dragging: false, trigger: null };
+  const fromV = {};
+  const goalV = {};
+  const curV = {};
+  let R0 = { x: 0, y: 0, w: 1, h: 1 }; // where the stage sits at rest (viewport px)
+  let F = { x: 0, y: 0, w: 1, h: 1 }; // where the model goes while inspecting
+  let labelVis = 1;
+  let labelHover = -1;
+  let canvasHover = -1;
+  let hoverIdx = -1;
+  let pointerInCanvas = false;
+  let lastPX = 0;
+  let lastPY = 0;
+  let suppressClick = false;
+  let drag = null;
+
+  function measureRest() {
+    const r = frameEl.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: Math.max(260, r.width), h: Math.max(320, r.height) };
+  }
+  function measureFocus() {
+    if (narrow.matches) return { x: 0, y: 0, w: viewW, h: Math.max(220, panelEl.offsetTop) };
+    return { x: 0, y: 0, w: Math.max(320, panelEl.offsetLeft - 24), h: viewH };
+  }
+  function sizeFull() {
+    const rect = canvasEl.getBoundingClientRect();
+    viewW = Math.max(1, rect.width);
+    viewH = Math.max(1, rect.height);
+    renderer.setPixelRatio(Math.min(PR, Math.sqrt(FULL_PIXELS / (viewW * viewH))));
+    renderer.setSize(viewW, viewH, false);
+    sizeTargets();
+    R0 = measureRest();
+    F = measureFocus();
+    inspEl.style.setProperty("--fx", `${F.x}px`);
+    inspEl.style.setProperty("--fy", `${F.y}px`);
+    inspEl.style.setProperty("--fw", `${F.w}px`);
+    inspEl.style.setProperty("--fh", `${F.h}px`);
+  }
+  function enterFull() {
+    fullMode = true;
+    root.classList.add("tf-full");
+    sizeFull();
+  }
+  function exitFull() {
+    fullMode = false;
+    root.classList.remove("tf-full");
+    handleResize();
+  }
+
+  /* ----- Views: a stage rectangle on screen + an orbit around a target ----- */
+  const VKEYS = ["x", "y", "w", "h", "tx", "ty", "tz", "el"];
+  const _fv = new THREE.Vector3();
+  function restGoal(out) {
+    const rc = restCam(R0.w, R0.h);
+    out.x = R0.x;
+    out.y = R0.y;
+    out.w = R0.w;
+    out.h = R0.h;
+    out.tx = -rc.shiftX;
+    out.ty = 0;
+    out.tz = 0;
+    out.dist = rc.dist;
+    out.el = 0;
+  }
+  function focusGoal(i, out) {
+    const info = INFO[i];
+    partByKey[info.key].anchor.localToWorld(_fv.set(0, info.cy, 0));
+    out.x = F.x;
+    out.y = F.y;
+    out.w = F.w;
+    out.h = F.h;
+    out.tx = _fv.x;
+    out.ty = _fv.y;
+    out.tz = _fv.z;
+    out.dist = info.fit / (TAN * (info.fill ?? 0.56) * Math.min(1, F.w / F.h));
+    out.el = (info.el ?? 0.12) + insp.userEl;
+  }
+  function lerpView(a, b, e, out) {
+    for (const k of VKEYS) out[k] = a[k] + (b[k] - a[k]) * e;
+    out.dist = a.dist * Math.pow(b.dist / a.dist, e); // zoom evenly
+  }
+  function applyView(v) {
+    camera.setViewOffset(v.w, v.h, -v.x, -v.y, viewW, viewH);
+    camera.position.set(v.tx, v.ty + Math.sin(v.el) * v.dist, v.tz + Math.cos(v.el) * v.dist);
+    camera.lookAt(v.tx, v.ty, v.tz);
+    camera.updateMatrixWorld();
+    U.depthBase.value = v.dist;
+  }
+
+  /* ----- Panel content ----- */
+  let leadTimer = 0;
+  let swapTimer = 0;
+  function streamLead(text, delay) {
+    window.clearTimeout(leadTimer);
+    leadEl.textContent = "";
+    // Every word is laid out up front and only fades in, so nothing reflows
+    const words = text.split(" ").map((w, i) => {
+      if (i) leadEl.appendChild(document.createTextNode(" "));
+      const s = document.createElement("span");
+      s.className = "insp-w";
+      s.textContent = w;
+      leadEl.appendChild(s);
+      return s;
+    });
+    if (prefersReduced) {
+      words.forEach((s) => s.classList.add("on"));
+      return;
+    }
+    let i = 0;
+    const step = () => {
+      if (i > 0) words[i - 1].classList.remove("is-head");
+      if (i >= words.length) return;
+      words[i].classList.add("on", "is-head");
+      i += 1;
+      leadTimer = window.setTimeout(step, i === words.length ? 900 : 24);
+    };
+    leadTimer = window.setTimeout(step, delay);
+  }
+  function fillPanel(i) {
+    const info = INFO[i];
+    const n = INFO.length;
+    const pad = (k) => String(k).padStart(2, "0");
+    numEl.textContent = pad(i + 1);
+    ofEl.textContent = ` / ${pad(n)}`;
+    nameEl.textContent = info.name;
+    tagEl.textContent = info.tag || "";
+    tagEl.hidden = !info.tag;
+    zhEl.textContent = info.zh;
+    descEl.textContent = info.lead;
+    machineEl.textContent = info.machine;
+    const prev = INFO[(i - 1 + n) % n];
+    const next = INFO[(i + 1) % n];
+    prevBtn.innerHTML = `<span aria-hidden="true">←</span> ${fullName(prev)}`;
+    nextBtn.innerHTML = `${fullName(next)} <span aria-hidden="true">→</span>`;
+    prevBtn.setAttribute("aria-label", `Previous: ${fullName(prev)}`);
+    nextBtn.setAttribute("aria-label", `Next: ${fullName(next)}`);
+    ticks.forEach((t, k) => {
+      t.classList.toggle("is-current", k === i);
+      if (k === i) t.setAttribute("aria-current", "true");
+      else t.removeAttribute("aria-current");
+    });
+    detailEl.textContent = `Detail ${String.fromCharCode(65 + i)} — ${fullName(info)}`;
+    readoutTxt = "";
+  }
+  function showPanel(i, swap) {
+    window.clearTimeout(swapTimer);
+    const fillIn = (leadDelay) => {
+      fillPanel(i);
+      void panelEl.offsetWidth; // restart the stagger
+      panelEl.classList.add("is-in");
+      streamLead(INFO[i].lead, leadDelay);
+    };
+    panelEl.classList.remove("is-in");
+    if (prefersReduced) fillIn(0);
+    else swapTimer = window.setTimeout(() => fillIn(swap ? 140 : 260), swap ? 170 : 420);
+  }
+
+  /* ----- Open / switch / close ----- */
+  function openInspector(i, trigger) {
+    if (!canPick()) return;
+    const wasOpen = insp.open;
+    if (wasOpen && i === insp.idx) return;
+    const entering = !fullMode;
+    if (entering) {
+      enterFull();
+      restGoal(curV); // start from exactly what is on screen
+    }
+    Object.assign(fromV, curV);
+    insp.idx = i;
+    insp.goal = "focus";
+    insp.t = 0;
+    insp.dur = wasOpen ? 0.95 : 1.3;
+    insp.userEl = 0;
+    if (entering && !prefersReduced) {
+      stepInspectView(); // resizing cleared the canvas: redraw before the browser paints
+      renderFrame();
+    }
+    if (!wasOpen) {
+      insp.open = true;
+      insp.trigger = trigger;
+      root.classList.add("tf-inspecting");
+      if (pageEl) pageEl.inert = true;
+      labelLayer.inert = true;
+      hintDone = true;
+      hintEl.classList.remove("is-on");
+      try {
+        history.pushState({ tfInspect: true }, "");
+      } catch (err) {}
+      window.setTimeout(() => insp.open && panelEl.focus({ preventScroll: true }), prefersReduced ? 0 : 460);
+    }
+    showPanel(i, wasOpen);
+    requestStaticRender();
+  }
+  function stepInspector(d) {
+    if (!insp.open) return;
+    openInspector((insp.idx + d + INFO.length) % INFO.length, null);
+  }
+  function doClose() {
+    if (!insp.open) return;
+    insp.open = false;
+    window.clearTimeout(swapTimer);
+    window.clearTimeout(leadTimer);
+    Object.assign(fromV, curV);
+    R0 = measureRest();
+    insp.goal = "rest";
+    insp.t = 0;
+    insp.dur = 1.05;
+    insp.az = 0;
+    insp.dragging = false;
+    drag = null;
+    panelEl.classList.remove("is-in");
+    root.classList.remove("tf-inspecting");
+    if (pageEl) pageEl.inert = false;
+    labelLayer.inert = false;
+    const t = insp.trigger;
+    if (t && t.isConnected) t.focus({ preventScroll: true });
+    else if (inspEl.contains(document.activeElement)) document.activeElement.blur();
+    requestStaticRender();
+  }
+  function closeInspector() {
+    if (!insp.open) return;
+    const pushed = history.state && history.state.tfInspect;
+    doClose();
+    if (pushed) history.back(); // keep Back from reopening it
+  }
+  window.addEventListener("popstate", (e) => {
+    if (insp.open && !(e.state && e.state.tfInspect)) doClose();
+  });
+
+  closeBtn.addEventListener("click", closeInspector);
+  prevBtn.addEventListener("click", () => stepInspector(-1));
+  nextBtn.addEventListener("click", () => stepInspector(1));
+
+  parts.forEach((p) => {
+    if (!p.label) return;
+    const i = INFO.findIndex((info) => info.key === p.key);
+    p.label.setAttribute("aria-label", `Inspect ${fullName(INFO[i])}`);
+    p.label.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openInspector(i, p.label);
+    });
+    p.label.addEventListener("pointerenter", () => {
+      labelHover = i;
+      requestStaticRender();
+    });
+    p.label.addEventListener("pointerleave", () => {
+      if (labelHover === i) labelHover = -1;
+      requestStaticRender();
+    });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (!insp.open || e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if (k === "Escape") {
+      e.preventDefault();
+      closeInspector();
+    } else if (k === "ArrowDown" || k === "ArrowRight" || k === "PageDown" || k === "j") {
+      e.preventDefault();
+      stepInspector(1);
+    } else if (k === "ArrowUp" || k === "ArrowLeft" || k === "PageUp" || k === "k") {
+      e.preventDefault();
+      stepInspector(-1);
+    } else if (k === "Home" || k === "End") {
+      e.preventDefault();
+      openInspector(k === "Home" ? 0 : INFO.length - 1, null);
+    }
+  });
+
+  // Wheel / trackpad moves along the shaft, one part per gesture
+  let wheelAcc = 0;
+  let wheelLast = 0;
+  let wheelStepAt = 0;
+  window.addEventListener(
+    "wheel",
+    (e) => {
+      if (!insp.open) return;
+      if (panelEl.contains(e.target) && panelEl.scrollHeight > panelEl.clientHeight + 1) return;
+      e.preventDefault();
+      const now = performance.now();
+      if (now - wheelLast > 240) wheelAcc = 0;
+      wheelLast = now;
+      if (now - wheelStepAt < 720) return;
+      wheelAcc += e.deltaMode === 1 ? e.deltaY * 28 : e.deltaY;
+      if (Math.abs(wheelAcc) > 60) {
+        stepInspector(Math.sign(wheelAcc));
+        wheelAcc = 0;
+        wheelStepAt = now;
+      }
+    },
+    { passive: false }
+  );
+
+  // Hover (mouse) and drag-to-turn (any pointer, while inspecting)
+  canvasEl.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "mouse") {
+      lastPX = e.clientX;
+      lastPY = e.clientY;
+      pointerInCanvas = true;
+      if (prefersReduced) requestStaticRender();
+    }
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.lx;
+    const dy = e.clientY - drag.ly;
+    drag.lx = e.clientX;
+    drag.ly = e.clientY;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 5) {
+      drag.moved = true;
+      insp.dragging = true;
+    }
+    if (!drag.moved) return;
+    const now = performance.now();
+    drag.vx = drag.vx * 0.5 + 0.5 * ((dx / Math.max(8, now - drag.lt)) * 1000);
+    drag.lt = now;
+    const info = INFO[insp.idx];
+    if (info.key === "shaft") insp.az = Math.max(-1.3, Math.min(1.3, insp.az + dx * 0.006));
+    else partByKey[info.key].yaw += dx * 0.0095;
+    insp.userEl = Math.max(-0.3, Math.min(0.5, insp.userEl + dy * 0.0035));
+    requestStaticRender();
+  });
+  canvasEl.addEventListener("pointerleave", (e) => {
+    if (e.pointerType === "mouse") pointerInCanvas = false;
+  });
+  canvasEl.addEventListener("pointerdown", (e) => {
+    suppressClick = false;
+    if (!insp.open || (e.pointerType === "mouse" && e.button !== 0)) return;
+    const now = performance.now();
+    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, lt: now, vx: 0, moved: false };
+    try {
+      canvasEl.setPointerCapture(e.pointerId);
+    } catch (err) {}
+  });
+  const endDrag = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (drag.moved) {
+      suppressClick = true; // the click that follows a drag is not a pick
+      const info = INFO[insp.idx];
+      if (info && info.key !== "shaft" && !prefersReduced) {
+        partByKey[info.key].yawVel = Math.max(-7, Math.min(7, drag.vx * 0.0095));
+      }
+    }
+    insp.dragging = false;
+    drag = null;
+  };
+  canvasEl.addEventListener("pointerup", endDrag);
+  canvasEl.addEventListener("pointercancel", endDrag);
+
+  /* ----- Per-frame pieces, called from update() ----- */
+  function stepInspectMotion(dt) {
+    if (fullMode) insp.t = prefersReduced ? 1 : Math.min(1, insp.t + dt / insp.dur);
+    const k = (rate) => (prefersReduced ? 1 : Math.min(1, dt * rate));
+    labelVis += (fullMode || insp.open ? -labelVis : 1 - labelVis) * k(fullMode ? 12 : 6);
+    const f = insp.open ? partByKey[INFO[insp.idx].key] : null;
+    const spreadOn = f && f !== shaft;
+    for (const p of parts) {
+      if (p === shaft) continue;
+      const spread = spreadOn && p !== f ? (p.y > f.y ? SPREAD : -SPREAD) : 0;
+      p.spreadCur += (spread - p.spreadCur) * k(3.2);
+      const hov = !insp.open && hoverIdx >= 0 && INFO[hoverIdx].key === p.key ? 1 : 0;
+      p.hoverCur += (hov - p.hoverCur) * k(10);
+      if (p === f) {
+        if (!insp.dragging) {
+          p.yaw += p.yawVel * (prefersReduced ? 0 : dt);
+          p.yawVel *= Math.exp(-dt * 2.4);
+        }
+      } else {
+        p.yawVel = 0;
+        p.yaw += (Math.round(p.yaw / TAU) * TAU - p.yaw) * k(3); // settle back home
+      }
+    }
+  }
+
+  function stepInspectView() {
+    if (!fullMode) return;
+    if (insp.goal === "focus") focusGoal(insp.idx, goalV);
+    else restGoal(goalV);
+    lerpView(fromV, goalV, easeInOut(insp.t), curV);
+    applyView(curV);
+    if (insp.goal === "rest" && insp.t >= 1) exitFull();
+  }
+
+  let cursor = "";
+  function stepHover() {
+    canvasHover = pointerInCanvas && canPick() && !drag ? pickAt(lastPX, lastPY) : -1;
+    hoverIdx = labelHover >= 0 ? labelHover : canvasHover;
+    let c = "pointer";
+    if (canPick()) {
+      if (insp.dragging) c = "grabbing";
+      else if (canvasHover >= 0 && canvasHover !== insp.idx) c = "pointer";
+      else if (insp.open) c = "grab";
+      else c = phase === "rest" ? "pointer" : "default";
+    }
+    if (c !== cursor) canvasEl.style.cursor = cursor = c;
+  }
+
+  let readoutTxt = "";
+  let scaleTxt = "";
+  let dotOn = false;
+  const tickOn = INFO.map(() => false);
+  function stepPanel() {
+    if (!insp.open) return;
+    const info = INFO[insp.idx];
+    const on = isActive(info);
+    if (on !== dotOn) dotEl.classList.toggle("is-on", (dotOn = on));
+    const txt = LIVE[info.key]();
+    if (txt !== readoutTxt) readoutEl.textContent = readoutTxt = txt;
+    INFO.forEach((inf, i) => {
+      const a = isActive(inf);
+      if (a !== tickOn[i]) ticks[i].classList.toggle("is-active", (tickOn[i] = a));
+    });
+    const s = curV.h / curV.dist / (R0.h / restCam(R0.w, R0.h).dist); // vs the resting view
+    const st = `Scale ${s.toFixed(1)} : 1`;
+    if (st !== scaleTxt) scaleEl.textContent = scaleTxt = st;
   }
 
   /* ---------- Frame update ---------- */
@@ -1473,15 +2164,33 @@ function initTransformer3D(canvasEl) {
   const SLIDE = new THREE.Vector3(1, 0, 0); // parts arrive from the right
   function placeLabel(p) {
     const el = p.label;
+    if (fullMode && labelVis < 0.004) {
+      if (el.style.opacity !== "0") el.style.opacity = "0"; // hidden while inspecting
+      return;
+    }
     p.anchor.getWorldPosition(_c);
     _ax.set(0, 1, 0).transformDirection(machine.matrixWorld);
     _rt.setFromMatrixColumn(camera.matrixWorld, 0);
     _rt.addScaledVector(_ax, -_rt.dot(_ax)).normalize();
     _c.addScaledVector(_rt, -p.labelR).project(camera);
-    const x = (_c.x * 0.5 + 0.5) * viewW;
-    const y = (-_c.y * 0.5 + 0.5) * viewH;
+    // Labels live in the stage frame; a full-screen canvas is offset from it
+    const x = (_c.x * 0.5 + 0.5) * viewW - (fullMode ? R0.x : 0);
+    const y = (-_c.y * 0.5 + 0.5) * viewH - (fullMode ? R0.y : 0);
     el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-100%, -50%)`;
-    el.style.opacity = smooth(0.55, 1, p.alpha).toFixed(3);
+    const op = smooth(0.55, 1, p.alpha) * labelVis;
+    el.style.opacity = op.toFixed(3);
+    const live = op > 0.9 && canPick();
+    if (live !== p.labelLive) {
+      p.labelLive = live;
+      el.classList.toggle("is-live", live);
+      el.tabIndex = live ? 0 : -1;
+      if (live) labelLayer.removeAttribute("aria-hidden");
+    }
+    const hov = !insp.open && hoverIdx >= 0 && INFO[hoverIdx].key === p.key;
+    if (hov !== p.labelHov) {
+      p.labelHov = hov;
+      el.classList.toggle("is-hover", hov);
+    }
     const active = p.glow > 0.5;
     if (active !== p.labelOn) {
       p.labelOn = active;
@@ -1498,11 +2207,12 @@ function initTransformer3D(canvasEl) {
     clock += dt;
     if (!prefersReduced) stepCycle(dt);
 
-    // Sway + parallax
-    const rotY = prefersReduced ? 0 : Math.sin(elapsed * 0.3) * 0.05 + pointerX * 0.08;
+    // Sway + parallax (+ drag-to-orbit while inspecting the whole stream)
+    const rotY = (prefersReduced ? 0 : Math.sin(elapsed * 0.3) * 0.05 + pointerX * 0.08) + insp.az;
     const rotX = prefersReduced ? 0 : pointerY * 0.03;
     rootGroup.rotation.y += (rotY - rootGroup.rotation.y) * Math.min(1, dt * 3);
     rootGroup.rotation.x += (rotX - rootGroup.rotation.x) * Math.min(1, dt * 3);
+    stepInspectMotion(dt);
 
     // Residual stream draws downward as the model assembles
     shaft.uClip.value = prefersReduced
@@ -1520,8 +2230,9 @@ function initTransformer3D(canvasEl) {
       // Slide in from the right while spinning, then open the covers
       const e = easeOut(a / 0.8);
       const bob = prefersReduced || idx === 0 ? 0 : Math.sin(elapsed * 0.9 - idx * 0.7) * 0.014;
-      p.anchor.position.copy(SLIDE).multiplyScalar((1 - e) * 5.5);
-      p.anchor.position.y = p.y + bob;
+      p.anchor.position.copy(SLIDE).multiplyScalar((1 - e) * 5.5 - p.hoverCur * 0.06);
+      p.anchor.position.y = p.y + bob + p.spreadCur;
+      p.anchor.rotation.y = p.yaw;
       if (!prefersReduced) {
         p.angle += (p.spin + p.spinVel) * dt;
         p.spinVel *= Math.exp(-dt * 1.8);
@@ -1536,9 +2247,12 @@ function initTransformer3D(canvasEl) {
       if (p.tick) p.tick(prefersReduced ? 1 : dt, age);
     });
 
-    // Labels project from fresh world matrices
+    // Camera, picking and labels all work from fresh world matrices
     scene.updateMatrixWorld();
+    stepInspectView();
+    stepHover();
     parts.forEach((p) => p.label && placeLabel(p));
+    stepPanel();
   }
 
   /* ---------- Render: normal/depth pass -> colour pass -> outline composite ---------- */
@@ -1588,6 +2302,7 @@ function initTransformer3D(canvasEl) {
   window.addEventListener("resize", handleResize);
 
   if (prefersReduced) {
+    showHint();
     requestStaticRender();
     return;
   }
