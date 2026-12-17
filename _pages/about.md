@@ -39,6 +39,12 @@ redirect_from:
   <!-- Newest first -->
   <ul class="item-list link-group">
     <li>
+      <span class="item-meta">Dec 2026</span>
+      <a class="text-link" href="https://arxiv.org/abs/2605.30654" target="_blank" rel="noopener noreferrer">
+        EUDAIMONIA was accepted to ICLR 2027.
+      </a>
+    </li>
+    <li>
       <span class="item-meta">Jun 2026</span>
       <span class="news-text">Spent the summer with Google Jigsaw and the USC Neely Center, building filtration pipelines to collect real data in the wild.</span>
     </li>
@@ -58,9 +64,16 @@ redirect_from:
     <li class="pub-entry">
       <div class="pub-head">
         <a class="pub-title-link" href="https://arxiv.org/abs/2605.30654" target="_blank" rel="noopener noreferrer">EUDAIMONIA: Evaluating Undesirable Dynamics in AI</a>
-        <span class="pub-tag">Preprint</span>
+        <span class="pub-tag">ICLR 2027</span>
       </div>
-      <p class="pub-authors"><strong>Jun Rui Huang</strong>*, Wang Bill Zhu*, Ziyi Liu, Nathanael Fast, Ravi Iyer, Robin Jia</p>
+      <p class="pub-authors">
+        <strong>Jun Rui Huang</strong>*,
+        <a class="inline-link" href="https://billzhu.me/" target="_blank" rel="noopener noreferrer">Wang Bill Zhu</a>*,
+        <a class="inline-link" href="https://liuziyi219.github.io/" target="_blank" rel="noopener noreferrer">Ziyi Liu</a>,
+        <a class="inline-link" href="https://www.nathanaelfast.com/" target="_blank" rel="noopener noreferrer">Nathanael Fast</a>,
+        <a class="inline-link" href="https://raviiyer.com/" target="_blank" rel="noopener noreferrer">Ravi Iyer</a>,
+        <a class="inline-link" href="https://robinjia.github.io/" target="_blank" rel="noopener noreferrer">Robin Jia</a>
+      </p>
       <div class="pub-links link-group">
         <a class="text-link" href="https://arxiv.org/abs/2605.30654" target="_blank" rel="noopener noreferrer">Paper<span aria-hidden="true">,</span></a>
         <a class="text-link" href="https://eudaimonia-bench.github.io/" target="_blank" rel="noopener noreferrer">Website<span aria-hidden="true">,</span></a>

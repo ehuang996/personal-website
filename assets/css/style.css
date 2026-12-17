@@ -400,6 +400,15 @@ h2 {
   color: var(--link-muted);
 }
 
+/* Co-author links stay as quiet as the rest of the line until hovered */
+.pub-authors .inline-link {
+  color: inherit;
+}
+
+.pub-authors .inline-link:hover {
+  color: var(--ink);
+}
+
 .pub-note {
   margin-block-start: 1rem;
   font-family: var(--mono);
